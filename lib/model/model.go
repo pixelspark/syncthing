@@ -1489,7 +1489,7 @@ func (m *model) ccHandleFolders(folders []protocol.Folder, deviceCfg config.Devi
 
 		// Handle indexes
 
-		if folder.Type != protocol.FolderTypeReceiveEncrypted {
+		if cfg.SendBlocks && folder.Type != protocol.FolderTypeReceiveEncrypted {
 			tempIndexFolders = append(tempIndexFolders, folder.ID)
 		}
 		indexHandlers.AddIndexInfo(folder.ID, ccDeviceInfos[folder.ID])
@@ -1994,6 +1994,12 @@ func (m *model) Request(conn protocol.Connection, req *protocol.Request) (out pr
 	if folderCfg.Paused {
 		l.Debugf("Request from %s for file %s in paused folder %q", deviceID.Short(), req.Name, req.Folder)
 		return nil, protocol.ErrGeneric
+	}
+
+	// Reject requests when sending blocks is disabled. These requests should not come as we advertise an empty index in
+	// this scenario, but it's possible clients will only notice this after requests have been sent.
+	if !folderCfg.SendBlocks {
+		return nil, protocol.ErrNoSuchFile
 	}
 
 	// Make sure the path is valid and in canonical form
@@ -2642,8 +2648,13 @@ func (m *model) generateClusterConfigRLocked(device protocol.DeviceID) (*protoco
 			}
 
 			if deviceCfg.DeviceID == m.id {
-				protocolDevice.IndexID, _ = m.sdb.GetIndexID(folderCfg.ID, protocol.LocalDeviceID)
-				protocolDevice.MaxSequence, _ = m.sdb.GetDeviceSequence(folderCfg.ID, protocol.LocalDeviceID)
+				// An upload-disabled folder advertises an empty, non-delta index.
+				// Existing peers discard cached availability when the index ID
+				// is zero, so they won't keep requesting blocks we cannot serve.
+				if folderCfg.SendBlocks {
+					protocolDevice.IndexID, _ = m.sdb.GetIndexID(folderCfg.ID, protocol.LocalDeviceID)
+					protocolDevice.MaxSequence, _ = m.sdb.GetDeviceSequence(folderCfg.ID, protocol.LocalDeviceID)
+				}
 			} else {
 				protocolDevice.IndexID, _ = m.sdb.GetIndexID(folderCfg.ID, deviceCfg.DeviceID)
 				protocolDevice.MaxSequence, _ = m.sdb.GetDeviceSequence(folderCfg.ID, deviceCfg.DeviceID)
@@ -2998,6 +3009,12 @@ func (m *model) CommitConfiguration(from, to config.Configuration) bool {
 			clusterConfigDevices.add(fromCfg.DeviceIDs())
 			removedFolders[fromCfg.ID] = struct{}{}
 			continue
+		}
+
+		if fromCfg.SendBlocks != toCfg.SendBlocks {
+			// Refresh the index exchange so peers forget our old availability,
+			// or receive our full index again when uploads are re-enabled.
+			closeDevices = append(closeDevices, fromCfg.DeviceIDs()...)
 		}
 
 		if fromCfg.Paused && toCfg.Paused {

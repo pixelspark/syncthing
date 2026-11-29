@@ -28,6 +28,7 @@ type indexHandler struct {
 	downloads                *deviceDownloadState
 	folder                   string
 	folderIsReceiveEncrypted bool
+	sendBlocks               bool
 	evLogger                 events.Logger
 
 	// We track the latest / highest sequence number in two ways for two
@@ -109,6 +110,8 @@ func newIndexHandler(conn protocol.Connection, downloads *deviceDownloadState, f
 		// do not support delta indexes and we should clear any
 		// information we have from them before accepting their
 		// index, which will presumably be a full index.
+		// This also happens when the remote has disabled sending
+		// blocks. They will be announcing an empty index next.
 		l.Debugf("Device %v folder %s does not announce an index ID", conn.DeviceID().Short(), folder.Description())
 		if err := sdb.DropAllFiles(folder.ID, conn.DeviceID()); err != nil {
 			return nil, err
@@ -133,6 +136,7 @@ func newIndexHandler(conn protocol.Connection, downloads *deviceDownloadState, f
 		downloads:                downloads,
 		folder:                   folder.ID,
 		folderIsReceiveEncrypted: folder.Type == config.FolderTypeReceiveEncrypted,
+		sendBlocks:               folder.SendBlocks,
 		localPrevSequence:        startSequence,
 		sentPrevSequence:         startSequence,
 		evLogger:                 evLogger,
@@ -184,6 +188,16 @@ func (s *indexHandler) Serve(ctx context.Context) (err error) {
 		return err
 	}
 	err = s.sendIndexBatch(ctx)
+	if !s.sendBlocks {
+		if err != nil {
+			return err
+		}
+		// Keep receiving remote indexes, but do not advertise local files or
+		// updates while uploads are disabled. A configuration change closes
+		// the connection and starts a fresh handler with the new setting.
+		<-ctx.Done()
+		return ctx.Err()
+	}
 
 	// Subscribe to LocalIndexUpdated (we have new information to send) and
 	// DeviceDisconnected (it might be us who disconnected, so we should
@@ -259,6 +273,11 @@ func (s *indexHandler) pause() {
 
 // sendIndexBatch sends one batch of index data.
 func (s *indexHandler) sendIndexBatch(ctx context.Context) error {
+	// Send an empty index
+	if !s.sendBlocks {
+		return s.conn.Index(ctx, &protocol.Index{Folder: s.folder})
+	}
+
 	initial := s.localPrevSequence == 0
 	batch := NewFileInfoBatch(nil)
 	var batchError error

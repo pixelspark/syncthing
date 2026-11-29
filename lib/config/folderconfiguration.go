@@ -70,6 +70,7 @@ type FolderConfiguration struct {
 	ScanProgressIntervalS   int                         `json:"scanProgressIntervalS" xml:"scanProgressIntervalS"`
 	PullerPauseS            int                         `json:"pullerPauseS" xml:"pullerPauseS"`
 	PullBlocks              bool                        `json:"pullBlocks" xml:"pullBlocks" default:"true"`
+	SendBlocks              bool                        `json:"sendBlocks" xml:"sendBlocks" default:"true"`
 	PullerDelayS            float64                     `json:"pullerDelayS" xml:"pullerDelayS" default:"1"`
 	MaxConflicts            int                         `json:"maxConflicts" xml:"maxConflicts" default:"10"`
 	DisableSparseFiles      bool                        `json:"disableSparseFiles" xml:"disableSparseFiles"`

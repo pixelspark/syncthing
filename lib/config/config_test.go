@@ -126,6 +126,7 @@ func TestDefaultValues(t *testing.T) {
 				},
 				BlockIndexing: true,
 				PullBlocks:    true,
+				SendBlocks:    true,
 			},
 			Device: DeviceConfiguration{
 				Addresses:       []string{"dynamic"},
@@ -206,6 +207,7 @@ func TestDeviceConfig(t *testing.T) {
 				},
 				BlockIndexing: true,
 				PullBlocks:    true,
+				SendBlocks:    true,
 			},
 		}
 
